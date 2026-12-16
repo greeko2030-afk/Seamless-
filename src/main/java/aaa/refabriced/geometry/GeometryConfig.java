@@ -16,7 +16,7 @@ public class GeometryConfig {
     public static GeometryConfig INSTANCE = new GeometryConfig();
 
     /** How strongly corners are pulled to the smooth surface. 0 = vanilla cubes. ~1.2 = natural rocks/hills. */
-    public float strength = 1.2f;
+    public float strength = 1.4f;
     /** Deterministic per-corner jitter (blocks) so terrain looks irregular like real ground. */
     public float roughness = 0.08f;
     /** Large smooth rolling-hill undulation of the surface, in blocks (0 = off). */

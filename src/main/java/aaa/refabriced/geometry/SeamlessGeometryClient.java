@@ -1,6 +1,7 @@
 package aaa.refabriced.geometry;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.minecraft.block.Block;
@@ -15,6 +16,7 @@ public class SeamlessGeometryClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         GeometryConfig.load();
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> SmoothBlocks.reload());
         ModelLoadingPlugin.register(ctx -> ctx.modifyModelAfterBake().register(ModelModifier.WRAP_PHASE, (model, mctx) -> {
             ModelIdentifier id = mctx.topLevelId();
             if (id == null) return model;
