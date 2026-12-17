@@ -19,8 +19,10 @@ public class GeometryConfig {
     public boolean debug = true;
 
     /** How strongly corners are pulled to the smooth surface. 0 = vanilla cubes. ~1.2 = natural rocks/hills. */
-    public float strength = 1.4f;
+    public float strength = 1.0f;
     /** Deterministic per-corner jitter (blocks) so terrain looks irregular like real ground. */
+    /** Largest vertical corner move in blocks (0.5 lets a 1-block step meet in the middle = clean ramp). */
+    public float maxShift = 0.5f;
     public float roughness = 0.08f;
     /** Large smooth rolling-hill undulation of the surface, in blocks (0 = off). */
     public float hillAmplitude = 0.25f;
