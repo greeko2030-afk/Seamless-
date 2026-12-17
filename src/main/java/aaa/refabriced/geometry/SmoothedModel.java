@@ -13,10 +13,10 @@ import java.util.function.Supplier;
 
 /**
  * Smooth terrain from a blurred density field. For every cube corner the density is sampled over the 4x4x4 cells
- * around it (weights 0.1 0.4 0.4 0.1 per axis, sum 1.0). Density 0.5 is the true surface: a flat ground has exactly 0.5
- * and does not move, convex edges (<0.5) are pulled into the solid, concave edges (>0.5) are pushed out, which rounds
- * hills, ledges and corners like eroded real ground. The result depends only on world data around the corner, so
- * neighbouring blocks agree on it: no cracks, no seams.
+ * around it (weights 0.1 0.4 0.4 0.1 per axis, sum 1.0). Density 0.5 is the true surface. The corner is moved
+ * vertically to where the blurred density crosses 0.5: flat ground does not move, a 1-block step becomes a ramp,
+ * a staircase becomes a slope. The result depends only on world data around the corner, so neighbouring blocks
+ * agree on it: no cracks, no seams.
  */
 public class SmoothedModel extends ForwardingBakedModel {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("AAA Seamless Geometry");
@@ -69,11 +69,11 @@ public class SmoothedModel extends ForwardingBakedModel {
         return -1;
     }
 
-    /** Lazily sampled 5x5x5 neighbourhood and the 8 corner displacements of one block. */
+    /** Lazily sampled neighbourhood (5 x 7 x 5 cells) and the 8 corner displacements of one block. */
     private static final class Field {
         final BlockRenderView view;
         final BlockPos origin;
-        final byte[] grid = new byte[125];           // 0 unknown, 1 solid, 2 empty; offsets -2..2
+        final byte[] grid = new byte[5 * 7 * 5];     // 0 unknown, 1 solid, 2 empty; x,z offsets -2..2, y offsets -3..3
         final float[][] corners = new float[8][];
         final boolean[] done = new boolean[8];
         final BlockPos.Mutable m = new BlockPos.Mutable();
@@ -84,7 +84,7 @@ public class SmoothedModel extends ForwardingBakedModel {
         }
 
         boolean solid(int ox, int oy, int oz) {
-            int idx = (ox + 2) + 5 * (oy + 2) + 25 * (oz + 2);
+            int idx = (ox + 2) + 5 * (oy + 3) + 35 * (oz + 2);
             byte g = grid[idx];
             if (g == 0) {
                 m.set(origin.getX() + ox, origin.getY() + oy, origin.getZ() + oz);
@@ -92,6 +92,16 @@ public class SmoothedModel extends ForwardingBakedModel {
                 grid[idx] = g;
             }
             return g == 1;
+        }
+
+        /** Blurred density (0..1) at the corner (cx, cy, cz); cy may be -1..2 for the neighbouring heights. */
+        float rho(int cx, int cy, int cz) {
+            float r = 0;
+            for (int kz = 0; kz < 4; kz++)
+                for (int ky = 0; ky < 4; ky++)
+                    for (int kx = 0; kx < 4; kx++)
+                        if (solid(cx - 2 + kx, cy - 2 + ky, cz - 2 + kz)) r += W[kx] * W[ky] * W[kz];
+            return r;
         }
 
         float[] corner(int cx, int cy, int cz) {
@@ -105,24 +115,37 @@ public class SmoothedModel extends ForwardingBakedModel {
 
         float[] compute(int cx, int cy, int cz) {
             GeometryConfig cfg = GeometryConfig.INSTANCE;
-            float rho = 0, gx = 0, gy = 0, gz = 0;
+            float r0 = rho(cx, cy, cz);
+            if (r0 < 1.0e-4f || r0 > 0.9999f) return null; // deep in air or deep in rock
+
+            // surface normal = direction of decreasing density
+            float gx = 0, gy = 0, gz = 0;
             for (int kz = 0; kz < 4; kz++)
                 for (int ky = 0; ky < 4; ky++)
                     for (int kx = 0; kx < 4; kx++) {
                         if (!solid(cx - 2 + kx, cy - 2 + ky, cz - 2 + kz)) continue;
                         float w = W[kx] * W[ky] * W[kz];
-                        rho += w;
                         gx += w * OFF[kx];
                         gy += w * OFF[ky];
                         gz += w * OFF[kz];
                     }
-            if (rho < 1.0e-4f || rho > 0.9999f) return null; // deep in air or deep in rock
-
             float len = (float) Math.sqrt(gx * gx + gy * gy + gz * gz);
-            if (len > 1.0e-5f) { gx /= len; gy /= len; gz /= len; } else { gx = 0; gy = 1; gz = 0; } // direction towards solid
+            if (len > 1.0e-5f) { gx /= len; gy /= len; gz /= len; } else { gx = 0; gy = 1; gz = 0; }
 
-            float amount = Math.max(-0.6f, Math.min(0.6f, (0.5f - rho) * cfg.strength)); // + = into the rock
-            float dx = gx * amount, dy = gy * amount, dz = gz * amount;
+            // Move the corner straight up or down to where the blurred density crosses 0.5 (the true ground surface).
+            // A one-block step becomes a clean ramp, a staircase becomes a slope, a flat plane does not move.
+            float d = 0f;
+            if (Math.abs(r0 - 0.5f) > 1.0e-5f) {
+                if (r0 > 0.5f) {                 // inside the rock: surface is above
+                    float den = r0 - rho(cx, cy + 1, cz);
+                    if (den > 1.0e-6f) d = (r0 - 0.5f) / den;
+                } else {                         // in the air: surface is below
+                    float den = rho(cx, cy - 1, cz) - r0;
+                    if (den > 1.0e-6f) d = -(0.5f - r0) / den;
+                }
+            }
+            float lim = Math.max(0.05f, cfg.maxShift);
+            float dx = 0, dy = Math.max(-lim, Math.min(lim, d * cfg.strength)), dz = 0;
 
             int wx = origin.getX() + cx, wy = origin.getY() + cy, wz = origin.getZ() + cz;
             // fine roughness (white noise) + rolling hills (smooth noise); both depend only on the world corner
