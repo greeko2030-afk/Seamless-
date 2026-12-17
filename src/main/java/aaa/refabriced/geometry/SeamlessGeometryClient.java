@@ -13,9 +13,15 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.EmptyBlockView;
 
 public class SeamlessGeometryClient implements ClientModInitializer {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("AAA Seamless Geometry");
+    private static final java.util.concurrent.atomic.AtomicInteger WRAPPED = new java.util.concurrent.atomic.AtomicInteger();
+
     @Override
     public void onInitializeClient() {
         GeometryConfig.load();
+        LOG.info("mod loaded (strength={}, hillAmplitude={}, roughness={})", GeometryConfig.INSTANCE.strength, GeometryConfig.INSTANCE.hillAmplitude, GeometryConfig.INSTANCE.roughness);
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STARTED.register(
+                client -> LOG.info("{} block models were wrapped for smoothing", WRAPPED.get()));
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> SmoothBlocks.reload());
         ModelLoadingPlugin.register(ctx -> ctx.modifyModelAfterBake().register(ModelModifier.WRAP_PHASE, (model, mctx) -> {
             ModelIdentifier id = mctx.topLevelId();
@@ -29,6 +35,7 @@ public class SeamlessGeometryClient implements ClientModInitializer {
             if (block == Blocks.AIR) return model;
             // only wrap opaque full cubes; the per-state "is smoothable" check happens at render time
             if (!block.getDefaultState().isOpaqueFullCube(EmptyBlockView.INSTANCE, BlockPos.ORIGIN)) return model;
+            WRAPPED.incrementAndGet();
             return new SmoothedModel(model);
         }));
     }

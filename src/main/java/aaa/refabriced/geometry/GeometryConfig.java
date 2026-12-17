@@ -15,6 +15,9 @@ public class GeometryConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     public static GeometryConfig INSTANCE = new GeometryConfig();
 
+    /** Writes diagnostic lines to logs/latest.log (search for "AAA Seamless"). */
+    public boolean debug = true;
+
     /** How strongly corners are pulled to the smooth surface. 0 = vanilla cubes. ~1.2 = natural rocks/hills. */
     public float strength = 1.4f;
     /** Deterministic per-corner jitter (blocks) so terrain looks irregular like real ground. */

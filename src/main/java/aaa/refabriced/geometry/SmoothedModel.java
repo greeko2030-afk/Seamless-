@@ -8,6 +8,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.random.Random;
 import net.minecraft.world.BlockRenderView;
 
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 /**
@@ -18,6 +19,9 @@ import java.util.function.Supplier;
  * neighbouring blocks agree on it: no cracks, no seams.
  */
 public class SmoothedModel extends ForwardingBakedModel {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("AAA Seamless Geometry");
+    static final AtomicLong DEBUG_EMITS = new AtomicLong();   // smoothable blocks that reached the renderer
+    static final AtomicLong DEBUG_MOVED = new AtomicLong();   // vertices that were actually displaced
     private static final float EPS = 1.0e-3f;
     private static final float[] W = {0.1f, 0.4f, 0.4f, 0.1f};
     private static final float[] OFF = {-1.5f, -0.5f, 0.5f, 1.5f};
@@ -37,6 +41,11 @@ public class SmoothedModel extends ForwardingBakedModel {
             super.emitBlockQuads(view, state, pos, rnd, ctx);
             return;
         }
+        if (GeometryConfig.INSTANCE.debug) {
+            long n = DEBUG_EMITS.incrementAndGet();
+            if (n == 1 || n == 1000 || n == 100000 || n == 1000000)
+                LOG.info("smoothing is running: {} smoothable blocks rendered so far, {} vertices displaced (last block {})", n, DEBUG_MOVED.get(), state.getBlock());
+        }
         final Field field = new Field(view, pos);
         ctx.pushTransform(q -> {
             for (int i = 0; i < 4; i++) {
@@ -44,6 +53,7 @@ public class SmoothedModel extends ForwardingBakedModel {
                 if (cx < 0 || cy < 0 || cz < 0) continue; // not a cube corner (slab etc.)
                 float[] c = field.corner(cx, cy, cz);
                 if (c == null) continue;
+                DEBUG_MOVED.incrementAndGet();
                 q.pos(i, q.x(i) + c[0], q.y(i) + c[1], q.z(i) + c[2]);
                 q.normal(i, c[3], c[4], c[5]);
             }
