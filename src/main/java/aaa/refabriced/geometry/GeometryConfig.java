@@ -13,7 +13,7 @@ import java.util.List;
 /** config/aaa_seamless_geometry.json (old versions of this file are upgraded automatically, your block lists are kept). */
 public class GeometryConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final int CURRENT_VERSION = 3;
+    private static final int CURRENT_VERSION = 4;
     public static GeometryConfig INSTANCE = new GeometryConfig();
 
     public int version = CURRENT_VERSION;
@@ -34,6 +34,16 @@ public class GeometryConfig {
     /** Small lumps on top of the hills (blocks) and their size (blocks). 0 = off. */
     public float detailAmplitude = 0.06f;
     public float detailScale = 2.5f;
+
+    /** Soft ground (riverbed, banks, dunes) is smoothed more: larger corner moves and gentler, broader undulation. */
+    public float softMaxShift = 0.6f;
+    public float softHillAmplitude = 0.30f;
+    public float softHillScale = 5.0f;
+    public List<String> softTags = new ArrayList<>(List.of("minecraft:sand"));
+    public List<String> softBlocks = new ArrayList<>(List.of(
+            "minecraft:gravel", "minecraft:clay", "minecraft:mud", "minecraft:moss_block", "minecraft:dirt",
+            "minecraft:coarse_dirt", "minecraft:grass_block", "minecraft:podzol", "minecraft:rooted_dirt",
+            "minecraft:red_sand", "minecraft:snow_block"));
 
     /** Block tags (e.g. "minecraft:dirt") that get smoothed. */
     public List<String> tags = new ArrayList<>(List.of(

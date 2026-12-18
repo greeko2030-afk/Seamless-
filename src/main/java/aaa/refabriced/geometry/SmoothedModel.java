@@ -73,7 +73,7 @@ public class SmoothedModel extends ForwardingBakedModel {
     private static final class Field {
         final BlockRenderView view;
         final BlockPos origin;
-        final byte[] grid = new byte[7 * 7 * 7];     // 0 unknown, 1 solid, 2 empty; offsets -3..3 on every axis
+        final byte[] grid = new byte[7 * 7 * 7];     // 0 unknown, 1 solid, 2 empty, 3 soft solid; offsets -3..3 on every axis
         final float[][] corners = new float[8][];
         final boolean[] done = new boolean[8];
         final BlockPos.Mutable m = new BlockPos.Mutable();
@@ -83,15 +83,21 @@ public class SmoothedModel extends ForwardingBakedModel {
             this.origin = origin;
         }
 
-        boolean solid(int ox, int oy, int oz) {
+        byte cell(int ox, int oy, int oz) {
             int idx = (ox + 3) + 7 * (oy + 3) + 49 * (oz + 3);
             byte g = grid[idx];
             if (g == 0) {
                 m.set(origin.getX() + ox, origin.getY() + oy, origin.getZ() + oz);
-                g = SmoothBlocks.isSolidForDensity(view.getBlockState(m)) ? (byte) 1 : (byte) 2;
+                BlockState bs = view.getBlockState(m);
+                g = !SmoothBlocks.isSolidForDensity(bs) ? (byte) 2 : (SmoothBlocks.isSoft(bs) ? (byte) 3 : (byte) 1);
                 grid[idx] = g;
             }
-            return g == 1;
+            return g;
+        }
+
+        boolean solid(int ox, int oy, int oz) {
+            byte g = cell(ox, oy, oz);
+            return g == 1 || g == 3;
         }
 
         /** Blurred density (0..1) at the lattice corner (cx, cy, cz); each coordinate may be -1..2. */
@@ -132,13 +138,24 @@ public class SmoothedModel extends ForwardingBakedModel {
             float len = (float) Math.sqrt(gx * gx + gy * gy + gz * gz);
             if (len > 1.0e-5f) { gx /= len; gy /= len; gz /= len; } else { gx = 0; gy = 1; gz = 0; }
             float[] g = {gx, gy, gz};
+
+            // softness of this corner = share of soft ground among the solid cells that touch it. It depends only on
+            // the corner (not on which block is being drawn), so neighbouring blocks still agree: no cracks.
+            int softN = 0, solidN = 0;
+            for (int oz = cz - 1; oz <= cz; oz++)
+                for (int oy = cy - 1; oy <= cy; oy++)
+                    for (int ox = cx - 1; ox <= cx; ox++) {
+                        byte cg = cell(ox, oy, oz);
+                        if (cg == 1 || cg == 3) { solidN++; if (cg == 3) softN++; }
+                    }
+            float soft = solidN == 0 ? 0f : (float) softN / solidN;
             float gmax2 = Math.max(gx * gx, Math.max(gy * gy, gz * gz));
 
             // On each axis find where the blurred density crosses 0.5 (the true ground surface) and move the corner
             // there. The axis the surface faces most gets the full move (ground: straight up/down, a 1-block step
             // meets in the middle and becomes a ramp); the other axes get a smaller share, which rounds cliff edges.
             float[] d = new float[3];
-            float lim = Math.max(0.05f, cfg.maxShift);
+            float lim = Math.max(0.05f, cfg.maxShift + (cfg.softMaxShift - cfg.maxShift) * soft);
             if (Math.abs(r0 - 0.5f) > 1.0e-5f) {
                 for (int a = 0; a < 3; a++) {
                     float w = g[a] * g[a] / gmax2;
@@ -160,12 +177,13 @@ public class SmoothedModel extends ForwardingBakedModel {
             dx += hash(wx, wy, wz, 1) * r;
             dy += hash(wx, wy, wz, 2) * r;
             dz += hash(wx, wy, wz, 3) * r;
-            if (cfg.hillAmplitude > 0f) {
-                float hs = Math.max(1f, cfg.hillScale);
+            float hillAmp = cfg.hillAmplitude + (cfg.softHillAmplitude - cfg.hillAmplitude) * soft;
+            if (hillAmp > 0f) {
+                float hs = Math.max(1f, cfg.hillScale + (cfg.softHillScale - cfg.hillScale) * soft);
                 float nx = wx / hs, ny = wy / hs, nz = wz / hs;
-                dx += smoothNoise(nx, ny, nz, 11) * cfg.hillAmplitude * 0.5f;
-                dy += smoothNoise(nx, ny, nz, 12) * cfg.hillAmplitude;
-                dz += smoothNoise(nx, ny, nz, 13) * cfg.hillAmplitude * 0.5f;
+                dx += smoothNoise(nx, ny, nz, 11) * hillAmp * 0.5f;
+                dy += smoothNoise(nx, ny, nz, 12) * hillAmp;
+                dz += smoothNoise(nx, ny, nz, 13) * hillAmp * 0.5f;
             }
             if (cfg.detailAmplitude > 0f) {
                 float ds = Math.max(0.5f, cfg.detailScale);

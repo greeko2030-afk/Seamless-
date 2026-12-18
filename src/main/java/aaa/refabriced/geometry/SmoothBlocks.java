@@ -18,6 +18,9 @@ public final class SmoothBlocks {
     private static volatile Set<Block> blocks;
     private static volatile List<TagKey<Block>> tags;
     private static final Map<BlockState, Boolean> CACHE = new ConcurrentHashMap<>();
+    private static final Map<BlockState, Boolean> SOFT_CACHE = new ConcurrentHashMap<>();
+    private static volatile Set<Block> softBlocks;
+    private static volatile List<TagKey<Block>> softTags;
 
     private SmoothBlocks() {}
 
@@ -34,7 +37,31 @@ public final class SmoothBlocks {
         }
         blocks = b;
         tags = t;
+        Set<Block> sb = new HashSet<>();
+        for (String s : GeometryConfig.INSTANCE.softBlocks) {
+            Identifier id = Identifier.tryParse(s);
+            if (id != null && Registries.BLOCK.containsId(id)) sb.add(Registries.BLOCK.get(id));
+        }
+        List<TagKey<Block>> st = new ArrayList<>();
+        for (String s : GeometryConfig.INSTANCE.softTags) {
+            Identifier id = Identifier.tryParse(s);
+            if (id != null) st.add(TagKey.of(RegistryKeys.BLOCK, id));
+        }
+        softBlocks = sb;
+        softTags = st;
         CACHE.clear();
+        SOFT_CACHE.clear();
+    }
+
+    /** Soft ground: sand, gravel, clay, mud, dirt ... smoothed more strongly. */
+    public static boolean isSoft(BlockState state) {
+        Boolean c = SOFT_CACHE.get(state);
+        if (c != null) return c;
+        if (softBlocks == null) reload();
+        boolean r = softBlocks.contains(state.getBlock());
+        if (!r) for (TagKey<Block> t : softTags) if (state.isIn(t)) { r = true; break; }
+        SOFT_CACHE.put(state, r);
+        return r;
     }
 
     public static boolean isSmoothable(BlockState state) {
