@@ -3,10 +3,13 @@
   "id": "aaa_seamless_geometry",
   "version": "${version}",
   "name": "AAA Seamless Geometry",
-  "description": "Smooths blocky terrain into organic, rounded, natural-looking surfaces (client-side, visual).",
+  "description": "Smooths blocky terrain into natural-looking ground and adds river boulders.",
   "authors": ["AAA Refabriced"],
   "license": "MIT",
-  "environment": "client",
-  "entrypoints": { "client": ["aaa.refabriced.geometry.SeamlessGeometryClient"] },
+  "environment": "*",
+  "entrypoints": {
+    "main": ["aaa.refabriced.geometry.SeamlessGeometryMod"],
+    "client": ["aaa.refabriced.geometry.SeamlessGeometryClient"]
+  },
   "depends": { "fabricloader": ">=0.16.0", "minecraft": "1.21.1", "java": ">=21", "fabric-api": "*" }
 }
