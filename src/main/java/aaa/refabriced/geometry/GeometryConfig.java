@@ -10,31 +10,31 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** config/aaa_seamless_geometry.json */
+/** config/aaa_seamless_geometry.json (old versions of this file are upgraded automatically, your block lists are kept). */
 public class GeometryConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final int CURRENT_VERSION = 3;
     public static GeometryConfig INSTANCE = new GeometryConfig();
 
-    /** Writes diagnostic lines to logs/latest.log (search for "AAA Seamless"). */
-    public boolean debug = true;
+    public int version = CURRENT_VERSION;
 
-    /** How strongly corners are pulled to the smooth surface. 0 = vanilla cubes. ~1.2 = natural rocks/hills. */
+    /** Writes diagnostic lines to logs/latest.log (search for "AAA Seamless"). */
+    public boolean debug = false;
+
+    /** Multiplier for how far corners move to the smooth surface. 0 = vanilla cubes. */
     public float strength = 1.0f;
-    /** Deterministic per-corner jitter (blocks) so terrain looks irregular like real ground. */
-    /** Largest vertical corner move in blocks (0.5 lets a 1-block step meet in the middle = clean ramp). */
+    /** Largest corner move towards the surface in blocks (0.5 lets a 1-block step meet in the middle = clean ramp). */
     public float maxShift = 0.5f;
-    /** Side faces that become slopes get the top texture (grass on hills instead of striped dirt). */
-    public boolean slopeTexture = true;
-    /** A face counts as a slope when its normal points up at least this much (0.5 = 60 degrees from vertical). */
-    public float slopeTextureMinNormalY = 0.5f;
-    /** Finer lumps on top of the hills (blocks) and their size. */
-    public float detailAmplitude = 0.10f;
-    public float detailScale = 2.5f;
-    public float roughness = 0.08f;
-    /** Large smooth rolling-hill undulation of the surface, in blocks (0 = off). */
-    public float hillAmplitude = 0.25f;
-    /** Size of one hill feature in blocks. */
+
+    /** Fine random irregularity of every surface corner (blocks). */
+    public float roughness = 0.04f;
+    /** Slow rolling-hill undulation (blocks) and the size of one hill (blocks). 0 = off. */
+    public float hillAmplitude = 0.15f;
     public float hillScale = 7.0f;
+    /** Small lumps on top of the hills (blocks) and their size (blocks). 0 = off. */
+    public float detailAmplitude = 0.06f;
+    public float detailScale = 2.5f;
+
     /** Block tags (e.g. "minecraft:dirt") that get smoothed. */
     public List<String> tags = new ArrayList<>(List.of(
             "minecraft:base_stone_overworld", "minecraft:dirt", "minecraft:sand",
@@ -50,7 +50,16 @@ public class GeometryConfig {
         try {
             if (Files.exists(p)) {
                 GeometryConfig c = GSON.fromJson(Files.readString(p), GeometryConfig.class);
-                if (c != null) INSTANCE = c;
+                if (c != null && c.version >= CURRENT_VERSION) {
+                    INSTANCE = c;
+                } else {
+                    // old config: take the new defaults but keep the user's block lists
+                    GeometryConfig fresh = new GeometryConfig();
+                    if (c != null && c.tags != null) fresh.tags = c.tags;
+                    if (c != null && c.blocks != null) fresh.blocks = c.blocks;
+                    INSTANCE = fresh;
+                    Files.writeString(p, GSON.toJson(INSTANCE));
+                }
             } else {
                 Files.writeString(p, GSON.toJson(INSTANCE));
             }
