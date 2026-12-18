@@ -3,15 +3,11 @@ package aaa.refabriced.geometry;
 import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
 import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
 import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.Direction;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.random.Random;
 import net.minecraft.world.BlockRenderView;
 
-import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
@@ -50,22 +46,8 @@ public class SmoothedModel extends ForwardingBakedModel {
             if (n == 1 || n == 1000 || n == 100000 || n == 1000000)
                 LOG.info("smoothing is running: {} smoothable blocks rendered so far, {} vertices displaced (last block {})", n, DEBUG_MOVED.get(), state.getBlock());
         }
-        final GeometryConfig cfg = GeometryConfig.INSTANCE;
         final Field field = new Field(view, pos);
-
-        // sprite of the top face: used for faces that turn into slopes (so a grassy hill stays grass, not striped dirt)
-        Sprite ts = null;
-        int tc = -1;
-        if (cfg.slopeTexture) {
-            List<BakedQuad> up = wrapped.getQuads(state, Direction.UP, rnd.get());
-            if (!up.isEmpty()) { ts = up.get(0).getSprite(); tc = up.get(0).getColorIndex(); }
-        }
-        final Sprite topSprite = ts;
-        final int topColor = tc;
-
         ctx.pushTransform(q -> {
-            float nySum = 0f;
-            int moved = 0;
             for (int i = 0; i < 4; i++) {
                 int cx = snap(q.x(i)), cy = snap(q.y(i)), cz = snap(q.z(i));
                 if (cx < 0 || cy < 0 || cz < 0) continue; // not a cube corner (slab etc.)
@@ -74,22 +56,8 @@ public class SmoothedModel extends ForwardingBakedModel {
                 DEBUG_MOVED.incrementAndGet();
                 q.pos(i, q.x(i) + c[0], q.y(i) + c[1], q.z(i) + c[2]);
                 q.normal(i, c[3], c[4], c[5]);
-                nySum += c[4]; // c[4] is the normal Y of this vertex
-                moved++;
             }
-            // a side face that has become a slope gets the top texture, projected from above
-            Direction nf = q.nominalFace();
-            if (topSprite != null && moved == 4 && nf != null && nf.getAxis().isHorizontal()
-                    && (nySum / 4f) > cfg.slopeTextureMinNormalY) {
-                if (topColor >= 0 && q.colorIndex() >= 0) return false; // drop the grass side overlay, the top texture replaces it
-                for (int i = 0; i < 4; i++) {
-                    float u = Math.max(0f, Math.min(1f, q.x(i)));
-                    float v = Math.max(0f, Math.min(1f, q.z(i)));
-                    q.uv(i, topSprite.getFrameU(u), topSprite.getFrameV(v));
-                }
-                q.colorIndex(topColor);
-            }
-            return true;
+            return true; // textures and UVs are never touched
         });
         super.emitBlockQuads(view, state, pos, rnd, ctx);
         ctx.popTransform();
@@ -206,6 +174,12 @@ public class SmoothedModel extends ForwardingBakedModel {
                 dy += smoothNoise(nx, ny, nz, 22) * cfg.detailAmplitude;
                 dz += smoothNoise(nx, ny, nz, 23) * cfg.detailAmplitude * 0.5f;
             }
+            // safety: a corner never travels more than 0.75 block on any axis (keeps faces from turning inside out)
+            float cap = 0.75f;
+            dx = Math.max(-cap, Math.min(cap, dx));
+            dy = Math.max(-cap, Math.min(cap, dy));
+            dz = Math.max(-cap, Math.min(cap, dz));
+            if (Float.isNaN(dx) || Float.isNaN(dy) || Float.isNaN(dz)) return null;
             return new float[]{dx, dy, dz, -gx, -gy, -gz}; // normal points out of the rock
         }
     }
